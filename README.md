@@ -14,12 +14,12 @@ SysX treats process isolation and lifecycle as data, not folklore. You can land 
 
 ## How it works
 
-![How sysX cages a workload: Declare, Compile, Cage, Supervise](assets/how-it-works.png)
+![How sysX cages a process: Declare, Cage, Limit, Watch](assets/how-it-works.png)
 
-1. **Declare** — Define service namespaces, capabilities, mounts, and resource bounds in `ServiceSchema` YAML (see [`SCHEMA.md`](SCHEMA.md)).
-2. **Compile** — Forge a sealed `core.bin` boot artifact with `sysx-compiler`.
-3. **Cage** — Isolate namespaces, capabilities, and filesystem views before `execve`.
-4. **Supervise** — Track lifecycle, cleanup, and watchdogs in `sysxd` using cgroup v2 ground truth.
+1. **Declare** — Write namespaces, capabilities, mounts, and limits in one `ServiceSchema` YAML file per service (see [`SCHEMA.md`](SCHEMA.md)). `sysx-compiler` forges them into a sealed `core.bin` boot artifact.
+2. **Cage** — Namespaces, root view, and capabilities are set up before `execve`, with privilege dropped.
+3. **Limit** — CPU, memory, and process-count caps are applied through cgroup v2.
+4. **Watch** — `sysxd` tracks the service and cleans up by following the cgroup, not PID files.
 
 ## Repository layout
 
