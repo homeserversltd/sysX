@@ -4,7 +4,7 @@ Sidecar to **`README.md`**. This lists every key **`sysxd`** / **`sysx-schema`**
 
 **Load path:** `/etc/sysx/schemas/*.yaml` (or `*.yml`), or **`SYSX_SCHEMA_DIR`**.
 
-**Validation today:** `sysx_version == 1`, non-empty **`service.name`** matching `^[a-z0-9_-]{1,32}$`. Unknown YAML keys may still be accepted by the parser until **`from_yaml_strict`** is implemented; do not rely on silent rejection.
+**Validation today:** `sysx_version == 1`, non-empty **`service.name`** matching `^[a-z0-9_-]{1,32}$`, and `cpu.max_percent` in 1–100 when present. Unknown YAML keys may still be accepted by the parser until **`from_yaml_strict`** is implemented; do not rely on silent rejection.
 
 ---
 
@@ -87,6 +87,7 @@ Both keys required if **`memory`** is present.
 | Key | Type | Notes |
 |-----|------|--------|
 | `weight` | integer | `u16`. Doctrine range **1–10000**, written to **`cpu.weight`**. |
+| `max_percent` | integer or null | Optional `u8`, 1–100 inclusive. Writes bounded `cpu.max` quota `<percent * 1000> 100000` (microseconds); omitted leaves it unchanged. |
 
 ---
 

@@ -4,7 +4,7 @@
 //! Enforces SO_PEERCRED contract, framing bounds (MAX_PAYLOAD_BYTES=4096,
 //! MAX_CONCURRENT_FDS=64), and epoll_timeout_ms from core config.
 //!
-//! Commands 0x10-0x60 are the canonical command space.
+//! Commands 0x10-0x70 are the canonical command space.
 
 use std::os::fd::BorrowedFd;
 use std::os::unix::io::RawFd;
@@ -81,7 +81,7 @@ pub fn encode_core_bin(admin_gid: u32, max_cgroups: u32, epoll_timeout_ms: u16) 
     b
 }
 
-/// Command opcodes — **`12-canonical-spec-v1.md` §2** (v1.4 wire; no other values on the wire).
+/// Command opcodes — **`12-canonical-spec-v1.md` §2**, plus read-only Signal.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Command {
@@ -97,6 +97,8 @@ pub enum Command {
     Poweroff = 0x50,
     /// Reboot (0x60) — empty payload
     Reboot = 0x60,
+    /// Read-only pressure snapshot (0x70) — empty or UTF-8 service name.
+    Signal = 0x70,
 }
 
 impl Command {
@@ -108,6 +110,7 @@ impl Command {
             0x40 => Some(Command::Reset),
             0x50 => Some(Command::Poweroff),
             0x60 => Some(Command::Reboot),
+            0x70 => Some(Command::Signal),
             _ => None,
         }
     }

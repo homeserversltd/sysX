@@ -27,6 +27,8 @@ enum Sub {
     Stop { name: String },
     /// Status (0x30) — reply is §2.1.1 two-byte state ABI
     Status { name: String },
+    /// Read-only PSI signal (0x70), optionally for a service
+    Signal { name: Option<String> },
     /// Reset (0x40)
     Reset { name: String },
     /// Poweroff — Terminal Broadcast (0x50), empty payload
@@ -59,6 +61,10 @@ fn run(cli: Cli) -> Result<(), String> {
         Sub::Status { name } => {
             validate_name(name)?;
             (Command::Status, Bytes::copy_from_slice(name.as_bytes()))
+        }
+        Sub::Signal { name } => {
+            if let Some(name) = name { validate_name(name)?; }
+            (Command::Signal, Bytes::copy_from_slice(name.as_deref().unwrap_or("").as_bytes()))
         }
         Sub::Reset { name } => {
             validate_name(name)?;
@@ -97,6 +103,15 @@ fn run(cli: Cli) -> Result<(), String> {
     full.extend_from_slice(&body);
 
     let (_rh, pl) = decode_frame(&full).map_err(|e| format!("decode reply: {}", e))?;
+
+    if cmd == Command::Signal {
+        if header.command != Command::Signal {
+            return Err(format!("signal rejected: reply command={:?} body={:02x?}", header.command, pl));
+        }
+        std::str::from_utf8(pl).map_err(|e| format!("signal reply is not UTF-8: {}", e))?;
+        std::io::stdout().write_all(pl).map_err(|e| format!("write signal: {}", e))?;
+        return Ok(());
+    }
 
     if pl.len() >= 2 {
         println!(

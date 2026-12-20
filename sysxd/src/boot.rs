@@ -8,7 +8,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use log::{info, warn};
@@ -132,18 +132,20 @@ pub fn initialize(_start: &Instant) -> Result<BootState, SysXError> {
 
 /// Load sealed core.bin artifact — exact `CORE_BIN_SIZE` bytes, `17` §4 magic/version.
 fn load_core_bin() -> Result<SysxCoreBin, SysXError> {
-    if !Path::new(CORE_BIN_PATH).exists() {
-        return Err(SysXError::Boot(format!("{} not found", CORE_BIN_PATH)));
+    let path = std::env::var_os("SYSX_CORE_BIN").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CORE_BIN_PATH));
+    if !path.exists() {
+        return Err(SysXError::Boot(format!("{} not found", path.display())));
     }
 
-    let data = fs::read(CORE_BIN_PATH)
+    let data = fs::read(&path)
         .map_err(|e| SysXError::Boot(format!("Failed to read core.bin: {}", e)))?;
 
     if data.len() != CORE_BIN_SIZE {
         return Err(SysXError::Boot(format!(
             "core.bin must be exactly {} bytes ({}), got {}",
             CORE_BIN_SIZE,
-            CORE_BIN_PATH,
+            path.display(),
             data.len()
         )));
     }
@@ -158,37 +160,40 @@ fn setup_control_socket(core: &SysxCoreBin) -> Result<UnixListener, SysXError> {
     let admin_gid = core.admin_gid;
     info!("Using admin_gid={} from core.bin", admin_gid);
 
-    let run_dir = Path::new("/run/sysx");
-    fs::create_dir_all(run_dir).map_err(|e| {
-        SysXError::Boot(format!("create_dir {}: {}", run_dir.display(), e))
-    })?;
-
-    if Path::new(CONTROL_SOCKET_PATH).exists() {
-        fs::remove_file(CONTROL_SOCKET_PATH).map_err(|e| {
-            SysXError::Boot(format!("remove stale socket {}: {}", CONTROL_SOCKET_PATH, e))
+    let socket_path = std::env::var_os("SYSX_SOCKET").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CONTROL_SOCKET_PATH));
+    if let Some(parent) = socket_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| {
+            SysXError::Boot(format!("create_dir {}: {}", parent.display(), e))
         })?;
     }
 
-    let listener = UnixListener::bind(CONTROL_SOCKET_PATH).map_err(|e| {
-        SysXError::Boot(format!("bind {}: {}", CONTROL_SOCKET_PATH, e))
+    if socket_path.exists() {
+        fs::remove_file(&socket_path).map_err(|e| {
+            SysXError::Boot(format!("remove stale socket {}: {}", socket_path.display(), e))
+        })?;
+    }
+
+    let listener = UnixListener::bind(&socket_path).map_err(|e| {
+        SysXError::Boot(format!("bind {}: {}", socket_path.display(), e))
     })?;
 
-    if let Ok(meta) = fs::metadata(CONTROL_SOCKET_PATH) {
+    if let Ok(meta) = fs::metadata(&socket_path) {
         let mut perms = meta.permissions();
         perms.set_mode(0o660);
-        if let Err(e) = fs::set_permissions(CONTROL_SOCKET_PATH, perms) {
+        if let Err(e) = fs::set_permissions(&socket_path, perms) {
             warn!("chmod control socket: {}", e);
         }
     }
 
     if let Err(e) = chown(
-        CONTROL_SOCKET_PATH,
+        &socket_path,
         None,
         Some(Gid::from_raw(admin_gid as libc::gid_t)),
     ) {
         warn!(
             "chown {} to gid {} failed (non-root in dev VM is OK): {}",
-            CONTROL_SOCKET_PATH, admin_gid, e
+            socket_path.display(), admin_gid, e
         );
     } else {
         info!("chown control socket to gid {}", admin_gid);
@@ -197,7 +202,7 @@ fn setup_control_socket(core: &SysxCoreBin) -> Result<UnixListener, SysXError> {
     use std::os::unix::io::AsRawFd;
     info!(
         "Control socket listening at {} (fd={})",
-        CONTROL_SOCKET_PATH,
+        socket_path.display(),
         listener.as_raw_fd()
     );
 

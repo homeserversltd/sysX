@@ -18,7 +18,7 @@ use log::{error, info, warn};
 use nix::sys::epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout};
 use sysx_ipc::{
     decode_frame, encode_ipc_reply, peer_allowed_control, validate_peer_credentials, Command,
-    FrameError, Header, SysxCoreBin, MAX_CONCURRENT_FDS, MAX_PAYLOAD_BYTES,
+    FrameError, Header, Message, SysxCoreBin, MAX_CONCURRENT_FDS, MAX_PAYLOAD_BYTES,
     OUTCOME_EPISTEMIC_CONFLICT, OUTCOME_SUCCESS, OUTCOME_TOMBSTONED, OUTCOME_UNAUTHORIZED,
     OUTCOME_WIRE_PARSE, REASON_CGROUP_CAPACITY, REASON_NA, STATUS_DEAD_PRIMARY, STATUS_FAILED_PRIMARY,
     STATUS_OFFLINE, STATUS_REASON_CIRCUIT_OPEN, STATUS_REASON_NONE, STATUS_REASON_ORPHANED,
@@ -26,7 +26,7 @@ use sysx_ipc::{
 };
 use sysx_schema::ServiceSchema;
 use sysx_runtime::{
-    read_sysfs_cgroup_populated, read_sysfs_memory_oom_kill_nonzero, validate_ipc_service_name,
+    read_signal_snapshot, read_sysfs_cgroup_populated, read_sysfs_memory_oom_kill_nonzero, validate_ipc_service_name,
     RuntimeContext,
 };
 
@@ -879,6 +879,45 @@ fn dispatch_ipc(
 ) {
     let plen = payload.len();
     match hdr.command {
+        Command::Signal => {
+            let name = if payload.is_empty() {
+                None
+            } else {
+                match str::from_utf8(payload) {
+                    Ok(name) if validate_ipc_service_name(name).is_ok() => Some(name),
+                    _ => {
+                        reply_pre_dispatch_error(sock, OUTCOME_WIRE_PARSE, REASON_NA);
+                        return;
+                    }
+                }
+            };
+            let configured = name.and_then(|n| schemas.get(n))
+                .and_then(|s| s.cpu.as_ref()).and_then(|c| c.max_percent);
+            let snapshot = match read_signal_snapshot(rt, name, configured) {
+                Ok(snapshot) => snapshot,
+                Err(e) => {
+                    error!("signal snapshot failed: {}", e);
+                    reply_pre_dispatch_error(sock, OUTCOME_EPISTEMIC_CONFLICT, REASON_NA);
+                    return;
+                }
+            };
+            match serde_json::to_vec(&snapshot) {
+                Ok(json) if json.len() <= MAX_PAYLOAD_BYTES => {
+                    let frame = Message::new(Command::Signal, bytes::Bytes::from(json)).encode();
+                    if let Err(e) = sock.write_all(&frame) {
+                        error!("signal reply write failed: {}", e);
+                    }
+                }
+                Ok(_) => {
+                    error!("signal reply exceeds payload limit");
+                    reply_pre_dispatch_error(sock, OUTCOME_EPISTEMIC_CONFLICT, REASON_NA);
+                }
+                Err(e) => {
+                    error!("signal serialization failed: {}", e);
+                    reply_pre_dispatch_error(sock, OUTCOME_EPISTEMIC_CONFLICT, REASON_NA);
+                }
+            }
+        }
         Command::Poweroff | Command::Reboot => {
             if hdr.payload_length != 0 || plen != 0 {
                 error!(

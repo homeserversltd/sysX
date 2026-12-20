@@ -97,6 +97,11 @@ fn apply_cgroup_limits(rt: &RuntimeContext, schema: &ServiceSchema) -> io::Resul
         } else {
             info!("wrote {} = {}", path.display(), c.weight);
         }
+        if let Some(pct) = c.max_percent {
+            let path = base.join("cpu.max");
+            fs::write(&path, format!("{} 100000\n", u64::from(pct) * 1000))?;
+            info!("wrote {} for {}% CPU", path.display(), pct);
+        }
     }
     Ok(())
 }

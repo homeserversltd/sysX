@@ -95,6 +95,90 @@ pub fn validate_ipc_service_name(id: &str) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+/// Read-only view of configured limits and kernel pressure for one service or the root.
+#[derive(Debug, Serialize)]
+pub struct SignalSnapshot {
+    pub sysx_present: bool,
+    pub service: Option<String>,
+    pub cpu_max_percent: Option<u8>,
+    pub cpu_max: Option<String>,
+    pub psi_cpu_avg10: f32,
+    pub psi_mem_avg10: f32,
+    pub psi_io_avg10: f32,
+    pub memory_current: Option<u64>,
+    pub memory_max: Option<String>,
+    pub health_bit: f32,
+}
+
+fn read_optional_text(path: &Path) -> io::Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text.trim().to_owned())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn read_psi_avg10(rt: &RuntimeContext, service_dir: Option<&Path>, kind: &str) -> io::Result<f32> {
+    let filename = format!("{kind}.pressure");
+    let mut paths = Vec::new();
+    if let Some(dir) = service_dir {
+        paths.push(dir.join(&filename));
+    }
+    paths.push(rt.cgroup_root.join(&filename));
+    paths.push(Path::new("/proc/pressure").join(kind));
+    for path in paths {
+        if let Some(text) = read_optional_text(&path)? {
+            let value = text.lines().find_map(|line| {
+                let mut words = line.split_whitespace();
+                if words.next() != Some("some") { return None; }
+                words.find_map(|word| word.strip_prefix("avg10="))
+            }).and_then(|s| s.parse::<f32>().ok())
+              .filter(|v| v.is_finite() && *v >= 0.0)
+              .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, format!("invalid PSI avg10 in {}", path.display())))?;
+            return Ok(value);
+        }
+    }
+    Ok(0.0)
+}
+
+/// Read cgroup v2 data, falling back through the root and proc PSI sources.
+/// Errors other than absent files are reported rather than presented as zero pressure.
+pub fn read_signal_snapshot(
+    rt: &RuntimeContext,
+    service: Option<&str>,
+    configured_max_percent: Option<u8>,
+) -> io::Result<SignalSnapshot> {
+    let service_dir = match service {
+        Some(name) => {
+            validate_ipc_service_name(name).map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+            Some(rt.service_cgroup_path(name).map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?)
+        }
+        None => None,
+    };
+    let dir = service_dir.as_deref().unwrap_or(&rt.cgroup_root);
+    let cpu_max = read_optional_text(&dir.join("cpu.max"))?;
+    let memory_current = read_optional_text(&dir.join("memory.current"))?
+        .map(|s| s.parse::<u64>().map_err(|e| io::Error::new(ErrorKind::InvalidData, e)))
+        .transpose()?;
+    let memory_max = read_optional_text(&dir.join("memory.max"))?;
+    let psi_cpu_avg10 = read_psi_avg10(rt, service_dir.as_deref(), "cpu")?;
+    let psi_mem_avg10 = read_psi_avg10(rt, service_dir.as_deref(), "memory")?;
+    let psi_io_avg10 = read_psi_avg10(rt, service_dir.as_deref(), "io")?;
+    let health_bit = (1.0 - psi_cpu_avg10.max(psi_mem_avg10).max(psi_io_avg10) / 100.0).clamp(0.0, 1.0);
+    Ok(SignalSnapshot {
+        sysx_present: true,
+        service: service.map(str::to_owned),
+        cpu_max_percent: configured_max_percent,
+        cpu_max,
+        psi_cpu_avg10,
+        psi_mem_avg10,
+        psi_io_avg10,
+        memory_current,
+        memory_max,
+        health_bit,
+    })
+}
+
 /// Read `populated` from cgroup v2 `cgroup.events` (`12` §1 synchronous status evaluation).
 /// Returns `None` if the file is missing; `Some(true)` / `Some(false)` when parsed.
 pub fn read_sysfs_cgroup_populated(events_path: &Path) -> io::Result<Option<bool>> {

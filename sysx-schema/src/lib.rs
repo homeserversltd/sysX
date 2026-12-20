@@ -87,6 +87,8 @@ pub struct MemoryLimit {
 #[derive(Debug, Deserialize, Clone)]
 pub struct CpuLimit {
     pub weight: u16,
+    #[serde(default)]
+    pub max_percent: Option<u8>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -144,6 +146,11 @@ fn validate_schema(schema: &ServiceSchema) -> Result<(), SchemaError> {
             "service.name must match ^[a-z0-9_-]{{1,32}}$ (15 §1): {:?}",
             schema.service.name
         )));
+    }
+    if let Some(pct) = schema.cpu.as_ref().and_then(|cpu| cpu.max_percent) {
+        if !(1..=100).contains(&pct) {
+            return Err(SchemaError::Validation("cpu.max_percent must be in 1..=100".to_string()));
+        }
     }
     Ok(())
 }
