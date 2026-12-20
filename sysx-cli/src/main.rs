@@ -33,6 +33,8 @@ enum Sub {
     Reset { name: String },
     /// Poweroff — Terminal Broadcast (0x50), empty payload
     Poweroff,
+    /// Print the embedded Alkahest envelope schema
+    Schema,
     /// Reboot (0x60), empty payload
     Reboot,
 }
@@ -71,6 +73,11 @@ fn run(cli: Cli) -> Result<(), String> {
             (Command::Reset, Bytes::copy_from_slice(name.as_bytes()))
         }
         Sub::Poweroff => (Command::Poweroff, Bytes::new()),
+        Sub::Schema => {
+            return std::io::stdout()
+                .write_all(include_str!("../../schema/sysx.alkahest.envelope.v1.json").as_bytes())
+                .map_err(|e| format!("write schema: {}", e));
+        }
         Sub::Reboot => (Command::Reboot, Bytes::new()),
     };
 

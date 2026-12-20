@@ -1,0 +1,24 @@
+when:
+  event: [push]
+
+steps:
+  build-sysx-release:
+    image: git.home.arpa/homeserversltd/rust-house:house
+    commands:
+      - mkdir -p .release
+      - rustc --version | cut -d ' ' -f 2 > .release/rustc-version
+      - rustc -Vv | sha256sum | cut -d ' ' -f 1 > .release/env-sha
+      - cargo build --release --bin sysxd --bin sysx --bin sysx-compiler
+      - ./target/release/sysx schema | cmp -s - schema/sysx.alkahest.envelope.v1.json
+    when:
+      branch: main
+
+  release-publish-sysx:
+    image: python:3.12-alpine
+    environment:
+      FORGEJO_TOKEN:
+        from_secret: FORGEJO_TOKEN
+    commands:
+      - python3 ci/release-publish.py
+    when:
+      branch: main

@@ -1,0 +1,46 @@
+{
+  "schema": "sysx.alkahest.envelope.v1",
+  "schema_version": "1.0.0",
+  "evolution": {
+    "law": "additive-only",
+    "missing_field_equals_primitive": true,
+    "unknown_fields_skipped": true
+  },
+  "dual_encoding": {
+    "binary_ipc_header": "SYSX v1 16-byte",
+    "crosstalk_payload": "UTF-8 JSON / Deterministic CBOR"
+  },
+  "KERNEL": {
+    "description": "Frozen envelope identity and transition.",
+    "fields": {
+      "schema": "string",
+      "intent_id": "string",
+      "transition": "string",
+      "version": "string",
+      "timestamp": "string"
+    }
+  },
+  "TARGET": {
+    "description": "Service, body, or source SHA targeted by the envelope."
+  },
+  "ROUTINE": {
+    "description": "Optional routine; missing or null selects the primitive strike."
+  },
+  "FLAGS": {
+    "sysx": {
+      "description": "Canonical resource telemetry; missing or null selects the primitive layer.",
+      "fields": {
+        "sysx_present": "bool",
+        "service": "string or null",
+        "cpu_max_percent": "u8 or null",
+        "cpu_max": "string or null",
+        "psi_cpu_avg10": "f32",
+        "psi_mem_avg10": "f32",
+        "psi_io_avg10": "f32",
+        "memory_current": "u64 or null",
+        "memory_max": "string or null",
+        "health_bit": "f32"
+      }
+    }
+  }
+}
