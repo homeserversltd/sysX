@@ -125,6 +125,9 @@ fn poll_all_state(
         return;
     };
     for e in rd.flatten() {
+        if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || sysx_runtime::validate_service_id(&name).is_err() {
             continue;
@@ -162,6 +165,9 @@ fn add_new_services(
     };
 
     for e in rd.flatten() {
+        if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || sysx_runtime::validate_service_id(&name).is_err() {
             continue;

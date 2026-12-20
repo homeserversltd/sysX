@@ -17,6 +17,7 @@ use nix::mount::{mount, MsFlags};
 use nix::sys::stat::Mode;
 use nix::unistd::{chown, Gid};
 use sysx_ipc::{decode_core_bin, SysxCoreBin, CORE_BIN_SIZE};
+use sysx_runtime::RuntimeContext;
 
 use crate::SysXError;
 
@@ -83,6 +84,46 @@ pub fn mount_pid1_essential() -> Result<(), SysXError> {
     }
 
     Ok(())
+}
+
+/// Best-effort cgroup v2 self-delegation before any service is spawned.
+pub fn delegate_cgroup_slice(rt: &RuntimeContext) {
+    let root = &rt.cgroup_root;
+    let controllers = match fs::read_to_string(root.join("cgroup.controllers")) {
+        Ok(controllers) => controllers,
+        Err(err) => {
+            info!("cgroup delegation unavailable at {}: {}", root.display(), err);
+            return;
+        }
+    };
+    let enabled: Vec<_> = ["cpu", "memory", "pids"]
+        .into_iter()
+        .filter(|controller| controllers.split_whitespace().any(|item| item == *controller))
+        .map(|controller| format!("+{}", controller))
+        .collect();
+    if enabled.is_empty() {
+        info!("no supported cgroup controllers available at {}", root.display());
+        return;
+    }
+
+    let init = root.join("init");
+    let slice = root.join(&rt.service_slice);
+    for dir in [&init, &slice] {
+        if let Err(err) = fs::create_dir_all(dir) {
+            warn!("cgroup delegation: create {}: {}", dir.display(), err);
+            return;
+        }
+    }
+    let procs = init.join("cgroup.procs");
+    if let Err(err) = fs::write(&procs, format!("{}\n", std::process::id())) {
+        warn!("cgroup delegation: write {}: {}", procs.display(), err);
+    }
+    let request = format!("{}\n", enabled.join(" "));
+    for path in [root.join("cgroup.subtree_control"), slice.join("cgroup.subtree_control")] {
+        if let Err(err) = fs::write(&path, &request) {
+            warn!("cgroup delegation: write {}: {}", path.display(), err);
+        }
+    }
 }
 
 /// Initialize boot sequence per spec order 04/17. Returns bound control socket + decoded `core.bin`.

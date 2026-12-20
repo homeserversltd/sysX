@@ -35,6 +35,7 @@ fn run() -> Result<(), SysXError> {
     let start = Instant::now();
 
     let rt = RuntimeContext::from_env();
+    sysxd::boot::delegate_cgroup_slice(&rt);
     info!(
         "sysx-runtime {} cgroup_root={} slice={}",
         sysx_runtime::VERSION,
