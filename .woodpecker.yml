@@ -1,5 +1,6 @@
 when:
-  event: [push]
+- event: push
+  branch: main
 
 steps:
   build-sysx-release:
