@@ -1,9 +1,9 @@
 when:
-- event: push
-  branch: main
+  - event: push
+    branch: main
 
 steps:
-  build-sysx-release:
+  - name: build-sysx-release
     image: git.home.arpa/homeserversltd/rust-house:house
     commands:
       - mkdir -p .release
@@ -14,8 +14,8 @@ steps:
     when:
       branch: main
 
-  release-publish-sysx:
-    image: python:3.12-alpine
+  - name: release-publish-sysx
+    image: git.home.arpa/homeserversltd/ci-house:house
     environment:
       FORGEJO_TOKEN:
         from_secret: FORGEJO_TOKEN
@@ -23,3 +23,18 @@ steps:
       - python3 ci/release-publish.py
     when:
       branch: main
+
+  - name: ci-outcome-sysx
+    image: git.home.arpa/homeserversltd/ci-house:house
+    failure: ignore
+    when:
+      - status: [success, failure]
+        event: push
+        branch: main
+    environment:
+      KETHER_URL:
+        from_secret: KETHER_URL
+      FORGEJO_TOKEN:
+        from_secret: FORGEJO_TOKEN
+    commands:
+      - ci-helper outcome --repo HOMESERVERSLTD/sysX
